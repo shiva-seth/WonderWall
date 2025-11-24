@@ -1,0 +1,3209 @@
+Part 1:
+
+// Models.swift
+import Foundation
+import SwiftUI
+
+// MARK: - User & Authentication
+struct User: Identifiable, Codable, Hashable {
+    let id: String
+    var name: String
+    var email: String
+    var avatarURL: String?
+    var bio: String
+    var createdAt: Date
+    
+    init(id: String = UUID().uuidString, name: String, email: String, avatarURL: String? = nil, bio: String = "", createdAt: Date = Date()) {
+        self.id = id
+        self.name = name
+        self.email = email
+        self.avatarURL = avatarURL
+        self.bio = bio
+        self.createdAt = createdAt
+    }
+}
+
+// MARK: - Friend Relationships
+struct FriendRequest: Identifiable, Codable {
+    let id: String
+    let fromUserId: String
+    let toUserId: String
+    var status: RequestStatus
+    let createdAt: Date
+    
+    enum RequestStatus: String, Codable {
+        case pending, accepted, declined
+    }
+}
+
+struct Friendship: Identifiable, Codable {
+    let id: String
+    let user1Id: String
+    let user2Id: String
+    let createdAt: Date
+}
+
+// MARK: - Wall
+struct Wall: Identifiable, Codable, Hashable {
+    let id: String
+    var name: String
+    let createdBy: String
+    var memberIds: [String]
+    let createdAt: Date
+    var lastActivityAt: Date
+    
+    init(id: String = UUID().uuidString, name: String, createdBy: String, memberIds: [String], createdAt: Date = Date(), lastActivityAt: Date = Date()) {
+        self.id = id
+        self.name = name
+        self.createdBy = createdBy
+        self.memberIds = memberIds
+        self.createdAt = createdAt
+        self.lastActivityAt = lastActivityAt
+    }
+}
+
+// MARK: - Post Types
+enum PostType: String, Codable {
+    case photo, voiceNote, textNote, doodle, gif
+}
+
+struct Post: Identifiable, Codable, Hashable {
+    let id: String
+    let wallId: String
+    let creatorId: String
+    let type: PostType
+    var x: CGFloat
+    var y: CGFloat
+    var rotation: Double
+    var zIndex: Int
+    let createdAt: Date
+    var updatedAt: Date
+    
+    // Content based on type
+    var photoURL: String?
+    var photoFrame: PhotoFrame?
+    var caption: String?
+    var stickers: [StickerData]?
+    
+    var voiceNoteURL: String?
+    var voiceNoteDuration: Double?
+    
+    var textContent: String?
+    var textColor: String?
+    var textFont: TextFont?
+    
+    var doodleURL: String?
+    
+    var gifURL: String?
+    
+    init(id: String = UUID().uuidString, wallId: String, creatorId: String, type: PostType, x: CGFloat, y: CGFloat, rotation: Double = 0, zIndex: Int = 0) {
+        self.id = id
+        self.wallId = wallId
+        self.creatorId = creatorId
+        self.type = type
+        self.x = x
+        self.y = y
+        self.rotation = rotation
+        self.zIndex = zIndex
+        self.createdAt = Date()
+        self.updatedAt = Date()
+    }
+}
+
+struct StickerData: Codable, Hashable, Identifiable {
+    let id: String
+    let emoji: String
+    var x: CGFloat
+    var y: CGFloat
+    var scale: CGFloat
+    var rotation: Double
+}
+
+enum PhotoFrame: String, Codable, CaseIterable {
+    case none, polaroid, doodle, neon, tape, pastel, vintage
+    
+    var displayName: String {
+        switch self {
+        case .none: return "None"
+        case .polaroid: return "Polaroid"
+        case .doodle: return "Doodle"
+        case .neon: return "Neon"
+        case .tape: return "Tape"
+        case .pastel: return "Pastel"
+        case .vintage: return "Vintage"
+        }
+    }
+}
+
+enum TextFont: String, Codable, CaseIterable {
+    case handwritten, clean, bold
+    
+    var fontName: String {
+        switch self {
+        case .handwritten: return "Chalkduster"
+        case .clean: return "Avenir"
+        case .bold: return "AvenirNext-Bold"
+        }
+    }
+}
+
+// MARK: - Reactions
+struct Reaction: Identifiable, Codable {
+    let id: String
+    let postId: String
+    let userId: String
+    let emoji: String
+    let createdAt: Date
+}
+
+// MARK: - Daily Post Counter
+struct DailyPostCounter: Codable {
+    let userId: String
+    let wallId: String
+    let date: String // YYYY-MM-DD format
+    var count: Int
+}
+
+// MARK: - Notifications
+struct AppNotification: Identifiable, Codable {
+    let id: String
+    let userId: String
+    let type: NotificationType
+    let title: String
+    let message: String
+    let relatedWallId: String?
+    let relatedPostId: String?
+    let relatedUserId: String?
+    var isRead: Bool
+    let createdAt: Date
+    
+    enum NotificationType: String, Codable {
+        case newPost, reaction, friendRequest, dailyReminder, wallInvite
+    }
+}
+
+// MARK: - Monthly Recap
+struct MonthlyRecap: Identifiable, Codable {
+    let id: String
+    let wallId: String
+    let month: String // YYYY-MM format
+    let postIds: [String]
+    let collageURL: String?
+    let createdAt: Date
+}
+
+// MARK: - Chat Message (Optional)
+struct ChatMessage: Identifiable, Codable {
+    let id: String
+    let wallId: String
+    let senderId: String
+    let content: String
+    let createdAt: Date
+}
+
+
+Part 2:
+// Services.swift
+import Foundation
+import Combine
+
+// MARK: - Mock Backend Service
+class BackendService: ObservableObject {
+    static let shared = BackendService()
+    
+    @Published var currentUser: User?
+    @Published var users: [User] = []
+    @Published var walls: [Wall] = []
+    @Published var posts: [Post] = []
+    @Published var friendships: [Friendship] = []
+    @Published var friendRequests: [FriendRequest] = []
+    @Published var reactions: [Reaction] = []
+    @Published var notifications: [AppNotification] = []
+    @Published var dailyCounters: [DailyPostCounter] = []
+    @Published var chatMessages: [ChatMessage] = []
+    
+    private init() {
+        loadMockData()
+    }
+    
+    // MARK: - Authentication
+    func signIn(email: String, password: String) async throws -> User {
+        // Mock sign in - replace with actual Firebase/backend auth
+        let user = User(name: "Test User", email: email)
+        currentUser = user
+        return user
+    }
+    
+    func signUp(name: String, email: String, password: String) async throws -> User {
+        let user = User(name: name, email: email)
+        users.append(user)
+        currentUser = user
+        return user
+    }
+    
+    func signOut() {
+        currentUser = nil
+    }
+    
+    // MARK: - Friends
+    func sendFriendRequest(toUserId: String) async throws {
+        guard let currentUser = currentUser else { return }
+        let request = FriendRequest(
+            id: UUID().uuidString,
+            fromUserId: currentUser.id,
+            toUserId: toUserId,
+            status: .pending,
+            createdAt: Date()
+        )
+        friendRequests.append(request)
+    }
+    
+    func acceptFriendRequest(requestId: String) async throws {
+        guard let index = friendRequests.firstIndex(where: { $0.id == requestId }),
+              friendRequests[index].status == .pending else { return }
+        
+        friendRequests[index].status = .accepted
+        
+        let friendship = Friendship(
+            id: UUID().uuidString,
+            user1Id: friendRequests[index].fromUserId,
+            user2Id: friendRequests[index].toUserId,
+            createdAt: Date()
+        )
+        friendships.append(friendship)
+    }
+    
+    func getFriends(userId: String) -> [User] {
+        let friendIds = friendships
+            .filter { $0.user1Id == userId || $0.user2Id == userId }
+            .map { $0.user1Id == userId ? $0.user2Id : $0.user1Id }
+        
+        return users.filter { friendIds.contains($0.id) }
+    }
+    
+    // MARK: - Walls
+    func createWall(name: String, memberIds: [String]) async throws -> Wall {
+        guard let currentUser = currentUser else { throw NSError(domain: "Not logged in", code: 401) }
+        
+        var allMembers = memberIds
+        if !allMembers.contains(currentUser.id) {
+            allMembers.append(currentUser.id)
+        }
+        
+        let wall = Wall(name: name, createdBy: currentUser.id, memberIds: allMembers)
+        walls.append(wall)
+        return wall
+    }
+    
+    func getWalls(userId: String) -> [Wall] {
+        walls.filter { $0.memberIds.contains(userId) }
+    }
+    
+    func getWallMembers(wall: Wall) -> [User] {
+        users.filter { wall.memberIds.contains($0.id) }
+    }
+    
+    // MARK: - Posts
+    func createPost(_ post: Post) async throws {
+        posts.append(post)
+        
+        // Update wall activity
+        if let wallIndex = walls.firstIndex(where: { $0.id == post.wallId }) {
+            walls[wallIndex].lastActivityAt = Date()
+        }
+        
+        // Update daily counter
+        let dateString = getDateString(Date())
+        if let counterIndex = dailyCounters.firstIndex(where: {
+            $0.userId == post.creatorId && $0.wallId == post.wallId && $0.date == dateString
+        }) {
+            dailyCounters[counterIndex].count += 1
+        } else {
+            dailyCounters.append(DailyPostCounter(userId: post.creatorId, wallId: post.wallId, date: dateString, count: 1))
+        }
+        
+        // Create notifications for other wall members
+        if let wall = walls.first(where: { $0.id == post.wallId }),
+           let creator = users.first(where: { $0.id == post.creatorId }) {
+            for memberId in wall.memberIds where memberId != post.creatorId {
+                let notification = AppNotification(
+                    id: UUID().uuidString,
+                    userId: memberId,
+                    type: .newPost,
+                    title: "New post on \(wall.name)",
+                    message: "\(creator.name) added something to the wall!",
+                    relatedWallId: wall.id,
+                    relatedPostId: post.id,
+                    relatedUserId: creator.id,
+                    isRead: false,
+                    createdAt: Date()
+                )
+                notifications.append(notification)
+            }
+        }
+    }
+    
+    func updatePostPosition(postId: String, x: CGFloat, y: CGFloat, rotation: Double) async throws {
+        guard let index = posts.firstIndex(where: { $0.id == postId }) else { return }
+        posts[index].x = x
+        posts[index].y = y
+        posts[index].rotation = rotation
+        posts[index].updatedAt = Date()
+    }
+    
+    func deletePost(postId: String) async throws {
+        posts.removeAll { $0.id == postId }
+        reactions.removeAll { $0.postId == postId }
+    }
+    
+    func getPosts(wallId: String) -> [Post] {
+        posts.filter { $0.wallId == wallId }
+            .sorted { $0.zIndex < $1.zIndex }
+    }
+    
+    // MARK: - Daily Counter
+    func getRemainingPosts(userId: String, wallId: String) -> Int {
+        let dateString = getDateString(Date())
+        if let counter = dailyCounters.first(where: {
+            $0.userId == userId && $0.wallId == wallId && $0.date == dateString
+        }) {
+            return max(0, 3 - counter.count)
+        }
+        return 3
+    }
+    
+    func getDateString(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+    
+    // MARK: - Reactions
+    func addReaction(postId: String, emoji: String) async throws {
+        guard let currentUser = currentUser else { return }
+        
+        // Remove existing reaction from this user on this post
+        reactions.removeAll { $0.postId == postId && $0.userId == currentUser.id }
+        
+        let reaction = Reaction(
+            id: UUID().uuidString,
+            postId: postId,
+            userId: currentUser.id,
+            emoji: emoji,
+            createdAt: Date()
+        )
+        reactions.append(reaction)
+    }
+    
+    func getReactions(postId: String) -> [Reaction] {
+        reactions.filter { $0.postId == postId }
+    }
+    
+    // MARK: - Notifications
+    func getNotifications(userId: String) -> [AppNotification] {
+        notifications.filter { $0.userId == userId }
+            .sorted { $0.createdAt > $1.createdAt }
+    }
+    
+    func markNotificationAsRead(notificationId: String) {
+        if let index = notifications.firstIndex(where: { $0.id == notificationId }) {
+            notifications[index].isRead = true
+        }
+    }
+    
+    // MARK: - Chat
+    func sendMessage(wallId: String, content: String) async throws {
+        guard let currentUser = currentUser else { return }
+        let message = ChatMessage(
+            id: UUID().uuidString,
+            wallId: wallId,
+            senderId: currentUser.id,
+            content: content,
+            createdAt: Date()
+        )
+        chatMessages.append(message)
+    }
+    
+    func getMessages(wallId: String) -> [ChatMessage] {
+        chatMessages.filter { $0.wallId == wallId }
+            .sorted { $0.createdAt < $1.createdAt }
+    }
+    
+    // MARK: - Mock Data
+    private func loadMockData() {
+        let user1 = User(name: "You", email: "you@example.com")
+        let user2 = User(name: "Alex", email: "alex@example.com")
+        let user3 = User(name: "Sam", email: "sam@example.com")
+        
+        users = [user1, user2, user3]
+        currentUser = user1
+        
+        // Mock friendships
+        friendships = [
+            Friendship(id: UUID().uuidString, user1Id: user1.id, user2Id: user2.id, createdAt: Date()),
+            Friendship(id: UUID().uuidString, user1Id: user1.id, user2Id: user3.id, createdAt: Date())
+        ]
+        
+        // Mock wall
+        let wall1 = Wall(name: "Best Friends", createdBy: user1.id, memberIds: [user1.id, user2.id, user3.id])
+        walls = [wall1]
+    }
+}
+
+// MARK: - Media Service
+class MediaService {
+    static let shared = MediaService()
+    
+    func uploadImage(_ image: UIImage) async throws -> String {
+        // Mock upload - replace with actual storage (Firebase Storage, S3, etc.)
+        return "https://picsum.photos/400/400?random=\(UUID().uuidString)"
+    }
+    
+    func uploadVoiceNote(_ data: Data) async throws -> String {
+        // Mock upload
+        return "https://example.com/voice/\(UUID().uuidString).m4a"
+    }
+    
+    func uploadDoodle(_ image: UIImage) async throws -> String {
+        // Mock upload
+        return "https://example.com/doodle/\(UUID().uuidString).png"
+    }
+}
+
+Part 3:
+// WonderWallApp.swift
+import SwiftUI
+
+@main
+struct WonderWallApp: App {
+    @StateObject private var backend = BackendService.shared
+    
+    var body: some Scene {
+        WindowGroup {
+            ContentView()
+                .environmentObject(backend)
+        }
+    }
+}
+
+// ContentView.swift
+struct ContentView: View {
+    @EnvironmentObject var backend: BackendService
+    
+    var body: some View {
+        Group {
+            if backend.currentUser != nil {
+                MainTabView()
+            } else {
+                AuthenticationView()
+            }
+        }
+    }
+}
+
+// MARK: - Authentication View
+struct AuthenticationView: View {
+    @EnvironmentObject var backend: BackendService
+    @State private var isSignUp = false
+    @State private var name = ""
+    @State private var email = ""
+    @State private var password = ""
+    @State private var isLoading = false
+    @State private var errorMessage = ""
+    
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [Color(hex: "FFE5E5"), Color(hex: "FFF0F5"), Color(hex: "E5F0FF")],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
+            
+            VStack(spacing: 30) {
+                Spacer()
+                
+                // Logo
+                VStack(spacing: 10) {
+                    Image(systemName: "rectangle.3.group.fill")
+                        .font(.system(size: 70))
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [Color(hex: "FF9A9E"), Color(hex: "FAD0C4")],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                    
+                    Text("WonderWall")
+                        .font(.system(size: 40, weight: .bold, design: .rounded))
+                        .foregroundColor(.primary)
+                    
+                    Text("Your shared infinite canvas")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                }
+                
+                Spacer()
+                
+                // Form
+                VStack(spacing: 16) {
+                    if isSignUp {
+                        CustomTextField(
+                            icon: "person.fill",
+                            placeholder: "Name",
+                            text: $name
+                        )
+                    }
+                    
+                    CustomTextField(
+                        icon: "envelope.fill",
+                        placeholder: "Email",
+                        text: $email
+                    )
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.emailAddress)
+                    
+                    CustomTextField(
+                        icon: "lock.fill",
+                        placeholder: "Password",
+                        text: $password,
+                        isSecure: true
+                    )
+                    
+                    if !errorMessage.isEmpty {
+                        Text(errorMessage)
+                            .font(.caption)
+                            .foregroundColor(.red)
+                    }
+                    
+                    Button {
+                        authenticate()
+                    } label: {
+                        HStack {
+                            if isLoading {
+                                ProgressView()
+                                    .tint(.white)
+                            } else {
+                                Text(isSignUp ? "Sign Up" : "Sign In")
+                                    .fontWeight(.semibold)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                        .background(
+                            LinearGradient(
+                                colors: [Color(hex: "FF9A9E"), Color(hex: "FAD0C4")],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .foregroundColor(.white)
+                        .cornerRadius(15)
+                    }
+                    .disabled(isLoading)
+                    
+                    Button {
+                        withAnimation {
+                            isSignUp.toggle()
+                            errorMessage = ""
+                        }
+                    } label: {
+                        Text(isSignUp ? "Already have an account? Sign In" : "Don't have an account? Sign Up")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .padding(.horizontal, 40)
+                
+                Spacer()
+            }
+        }
+    }
+    
+    private func authenticate() {
+        guard !email.isEmpty, !password.isEmpty else {
+            errorMessage = "Please fill in all fields"
+            return
+        }
+        
+        if isSignUp && name.isEmpty {
+            errorMessage = "Please enter your name"
+            return
+        }
+        
+        isLoading = true
+        errorMessage = ""
+        
+        Task {
+            do {
+                if isSignUp {
+                    _ = try await backend.signUp(name: name, email: email, password: password)
+                } else {
+                    _ = try await backend.signIn(email: email, password: password)
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            isLoading = false
+        }
+    }
+}
+
+// MARK: - Custom TextField
+struct CustomTextField: View {
+    let icon: String
+    let placeholder: String
+    @Binding var text: String
+    var isSecure: Bool = false
+    
+    var body: some View {
+        HStack(spacing: 15) {
+            Image(systemName: icon)
+                .foregroundColor(.secondary)
+                .frame(width: 20)
+            
+            if isSecure {
+                SecureField(placeholder, text: $text)
+            } else {
+                TextField(placeholder, text: $text)
+            }
+        }
+        .padding()
+        .background(Color.white.opacity(0.9))
+        .cornerRadius(15)
+        .shadow(color: Color.black.opacity(0.05), radius: 5, x: 0, y: 2)
+    }
+}
+
+// MARK: - Main Tab View
+struct MainTabView: View {
+    @State private var selectedTab = 0
+    
+    var body: some View {
+        TabView(selection: $selectedTab) {
+            HomeView()
+                .tabItem {
+                    Label("Walls", systemImage: "rectangle.3.group.fill")
+                }
+                .tag(0)
+            
+            FriendsView()
+                .tabItem {
+                    Label("Friends", systemImage: "person.2.fill")
+                }
+                .tag(1)
+            
+            NotificationsView()
+                .tabItem {
+                    Label("Notifications", systemImage: "bell.fill")
+                }
+                .tag(2)
+            
+            ProfileView()
+                .tabItem {
+                    Label("Profile", systemImage: "person.circle.fill")
+                }
+                .tag(3)
+        }
+        .tint(Color(hex: "FF9A9E"))
+    }
+}
+
+// MARK: - Color Extension
+extension Color {
+    init(hex: String) {
+        let hex = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var int: UInt64 = 0
+        Scanner(string: hex).scanHexInt64(&int)
+        let a, r, g, b: UInt64
+        switch hex.count {
+        case 3:
+            (a, r, g, b) = (255, (int >> 8) * 17, (int >> 4 & 0xF) * 17, (int & 0xF) * 17)
+        case 6:
+            (a, r, g, b) = (255, int >> 16, int >> 8 & 0xFF, int & 0xFF)
+        case 8:
+            (a, r, g, b) = (int >> 24, int >> 16 & 0xFF, int >> 8 & 0xFF, int & 0xFF)
+        default:
+            (a, r, g, b) = (255, 0, 0, 0)
+        }
+        self.init(
+            .sRGB,
+            red: Double(r) / 255,
+            green: Double(g) / 255,
+            blue:  Double(b) / 255,
+            opacity: Double(a) / 255
+        )
+    }
+}
+
+
+Part 4:
+// HomeView.swift
+import SwiftUI
+
+struct HomeView: View {
+    @EnvironmentObject var backend: BackendService
+    @State private var showCreateWall = false
+    
+    var userWalls: [Wall] {
+        guard let userId = backend.currentUser?.id else { return [] }
+        return backend.getWalls(userId: userId)
+            .sorted { $0.lastActivityAt > $1.lastActivityAt }
+    }
+    
+    var body: some View {
+        NavigationView {
+            ZStack {
+                LinearGradient(
+                    colors: [Color(hex: "FFF5F7"), Color(hex: "F0F4FF")],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
+                
+                ScrollView {
+                    VStack(spacing: 20) {
+                        // Header
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Your Walls")
+                                    .font(.system(size: 32, weight: .bold, design: .rounded))
+                                Text("\(userWalls.count) active walls")
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                            }
+                            
+                            Spacer()
+                            
+                            Button {
+                                showCreateWall = true
+                            } label: {
+                                Image(systemName: "plus.circle.fill")
+                                    .font(.system(size: 32))
+                                    .foregroundStyle(
+                                        LinearGradient(
+                                            colors: [Color(hex: "FF9A9E"), Color(hex: "FAD0C4")],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
+                                    )
+                            }
+                        }
+                        .padding(.horizontal)
+                        .padding(.top, 20)
+                        
+                        if userWalls.isEmpty {
+                            EmptyWallsView(showCreateWall: $showCreateWall)
+                        } else {
+                            LazyVGrid(columns: [
+                                GridItem(.flexible(), spacing: 16),
+                                GridItem(.flexible(), spacing: 16)
+                            ], spacing: 16) {
+                                ForEach(userWalls) { wall in
+                                    NavigationLink(destination: WallCanvasView(wall: wall)) {
+                                        WallCard(wall: wall)
+                                    }
+                                }
+                            }
+                            .padding(.horizontal)
+                        }
+                    }
+                    .padding(.bottom, 20)
+                }
+            }
+            .navigationBarHidden(true)
+            .sheet(isPresented: $showCreateWall) {
+                CreateWallView()
+            }
+        }
+    }
+}
+
+// MARK: - Wall Card
+struct WallCard: View {
+    @EnvironmentObject var backend: BackendService
+    let wall: Wall
+    
+    var recentPosts: [Post] {
+        backend.getPosts(wallId: wall.id)
+            .sorted { $0.createdAt > $1.createdAt }
+            .prefix(5)
+            .map { $0 }
+    }
+    
+    var members: [User] {
+        backend.getWallMembers(wall: wall)
+    }
+    
+    var unreadCount: Int {
+        guard let userId = backend.currentUser?.id else { return 0 }
+        return backend.getNotifications(userId: userId)
+            .filter { $0.relatedWallId == wall.id && !$0.isRead }
+            .count
+    }
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // Preview Grid
+            ZStack {
+                RoundedRectangle(cornerRadius: 15)
+                    .fill(Color.white.opacity(0.8))
+                    .frame(height: 140)
+                
+                if recentPosts.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "photo.stack")
+                            .font(.system(size: 40))
+                            .foregroundColor(.secondary.opacity(0.5))
+                        Text("No posts yet")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                } else {
+                    LazyVGrid(columns: [
+                        GridItem(.flexible(), spacing: 4),
+                        GridItem(.flexible(), spacing: 4)
+                    ], spacing: 4) {
+                        ForEach(recentPosts.prefix(4)) { post in
+                            PostThumbnail(post: post)
+                        }
+                    }
+                    .padding(8)
+                }
+                
+                if unreadCount > 0 {
+                    VStack {
+                        HStack {
+                            Spacer()
+                            Circle()
+                                .fill(Color.red)
+                                .frame(width: 24, height: 24)
+                                .overlay(
+                                    Text("\(unreadCount)")
+                                        .font(.caption2.bold())
+                                        .foregroundColor(.white)
+                                )
+                                .padding(8)
+                        }
+                        Spacer()
+                    }
+                }
+            }
+            
+            // Wall Info
+            VStack(alignment: .leading, spacing: 6) {
+                Text(wall.name)
+                    .font(.headline)
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+                
+                // Member Avatars
+                HStack(spacing: -8) {
+                    ForEach(members.prefix(4)) { member in
+                        Circle()
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color(hex: "FFB6C1"), Color(hex: "FFC0CB")],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .frame(width: 28, height: 28)
+                            .overlay(
+                                Text(String(member.name.prefix(1)))
+                                    .font(.caption2.bold())
+                                    .foregroundColor(.white)
+                            )
+                            .overlay(
+                                Circle()
+                                    .stroke(Color.white, lineWidth: 2)
+                            )
+                    }
+                    
+                    if members.count > 4 {
+                        Circle()
+                            .fill(Color.secondary.opacity(0.3))
+                            .frame(width: 28, height: 28)
+                            .overlay(
+                                Text("+\(members.count - 4)")
+                                    .font(.caption2.bold())
+                                    .foregroundColor(.secondary)
+                            )
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .background(Color.white)
+        .cornerRadius(20)
+        .shadow(color: Color.black.opacity(0.08), radius: 8, x: 0, y: 4)
+    }
+}
+
+// MARK: - Post Thumbnail
+struct PostThumbnail: View {
+    let post: Post
+    
+    var body: some View {
+        RoundedRectangle(cornerRadius: 8)
+            .fill(backgroundColor)
+            .frame(height: 60)
+            .overlay(
+                Group {
+                    switch post.type {
+                    case .photo:
+                        Image(systemName: "photo")
+                            .foregroundColor(.white)
+                    case .voiceNote:
+                        Image(systemName: "waveform")
+                            .foregroundColor(.white)
+                    case .textNote:
+                        Image(systemName: "text.quote")
+                            .foregroundColor(.white)
+                    case .doodle:
+                        Image(systemName: "scribble")
+                            .foregroundColor(.white)
+                    case .gif:
+                        Image(systemName: "sparkles")
+                            .foregroundColor(.white)
+                    }
+                }
+            )
+    }
+    
+    var backgroundColor: Color {
+        switch post.type {
+        case .photo: return Color(hex: "FF9A9E")
+        case .voiceNote: return Color(hex: "A8E6CF")
+        case .textNote: return Color(hex: "FFD3B6")
+        case .doodle: return Color(hex: "FFAAA5")
+        case .gif: return Color(hex: "D4A5FF")
+        }
+    }
+}
+
+// MARK: - Empty Walls View
+struct EmptyWallsView: View {
+    @Binding var showCreateWall: Bool
+    
+    var body: some View {
+        VStack(spacing: 20) {
+            Image(systemName: "rectangle.3.group")
+                .font(.system(size: 80))
+                .foregroundColor(.secondary.opacity(0.5))
+            
+            Text("No walls yet")
+                .font(.title2.bold())
+                .foregroundColor(.primary)
+            
+            Text("Create your first wall and start\nsharing memories with friends!")
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+            
+            Button {
+                showCreateWall = true
+            } label: {
+                Text("Create Your First Wall")
+                    .fontWeight(.semibold)
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 30)
+                    .padding(.vertical, 15)
+                    .background(
+                        LinearGradient(
+                            colors: [Color(hex: "FF9A9E"), Color(hex: "FAD0C4")],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .cornerRadius(25)
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - Create Wall View
+struct CreateWallView: View {
+    @Environment(\.dismiss) var dismiss
+    @EnvironmentObject var backend: BackendService
+    
+    @State private var wallName = ""
+    @State private var selectedFriends: Set<String> = []
+    @State private var isCreating = false
+    
+    var friends: [User] {
+        guard let userId = backend.currentUser?.id else { return [] }
+        return backend.getFriends(userId: userId)
+    }
+    
+    var body: some View {
+        NavigationView {
+            ZStack {
+                Color(hex: "FFF5F7").ignoresSafeArea()
+                
+                VStack(spacing: 24) {
+                    // Wall Name
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Wall Name")
+                            .font(.headline)
+                        TextField("Enter wall name", text: $wallName)
+                            .textFieldStyle(RoundedBorderTextFieldStyle())
+                    }
+                    .padding(.horizontal)
+                    
+                    // Select Friends
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Add Friends")
+                            .font(.headline)
+                            .padding(.horizontal)
+                        
+                        if friends.isEmpty {
+                            Text("No friends yet. Add friends first!")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                                .padding()
+                        } else {
+                            ScrollView {
+                                VStack(spacing: 12) {
+                                    ForEach(friends) { friend in
+                                        FriendSelectRow(
+                                            friend: friend,
+                                            isSelected: selectedFriends.contains(friend.id)
+                                        ) {
+                                            if selectedFriends.contains(friend.id) {
+                                                selectedFriends.remove(friend.id)
+                                            } else {
+                                                selectedFriends.insert(friend.id)
+                                            }
+                                        }
+                                    }
+                                }
+                                .padding(.horizontal)
+                            }
+                        }
+                    }
+                    
+                    Spacer()
+                    
+                    // Create Button
+                    Button {
+                        createWall()
+                    } label: {
+                        HStack {
+                            if isCreating {
+                                ProgressView()
+                                    .tint(.white)
+                            } else {
+                                Text("Create Wall")
+                                    .fontWeight(.semibold)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                        .background(
+                            LinearGradient(
+                                colors: [Color(hex: "FF9A9E"), Color(hex: "FAD0C4")],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .foregroundColor(.white)
+                        .cornerRadius(15)
+                    }
+                    .disabled(wallName.isEmpty || selectedFriends.isEmpty || isCreating)
+                    .opacity((wallName.isEmpty || selectedFriends.isEmpty) ? 0.5 : 1)
+                    .padding(.horizontal)
+                    .padding(.bottom)
+                }
+                .padding(.top)
+            }
+            .navigationTitle("New Wall")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+    
+    private func createWall() {
+        isCreating = true
+        Task {
+            do {
+                _ = try await backend.createWall(name: wallName, memberIds: Array(selectedFriends))
+                dismiss()
+            } catch {
+                print("Error creating wall: \(error)")
+            }
+            isCreating = false
+        }
+    }
+}
+
+// MARK: - Friend Select Row
+struct FriendSelectRow: View {
+    let friend: User
+    let isSelected: Bool
+    let onTap: () -> Void
+    
+    var body: some View {
+        Button(action: onTap) {
+            HStack(spacing: 15) {
+                Circle()
+                    .fill(
+                        LinearGradient(
+                            colors: [Color(hex: "FFB6C1"), Color(hex: "FFC0CB")],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(width: 50, height: 50)
+                    .overlay(
+                        Text(String(friend.name.prefix(1)))
+                            .font(.title3.bold())
+                            .foregroundColor(.white)
+                    )
+                
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(friend.name)
+                        .font(.headline)
+                        .foregroundColor(.primary)
+                    Text(friend.email)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                
+                Spacer()
+                
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .foregroundColor(isSelected ? Color(hex: "FF9A9E") : .secondary)
+                    .font(.title2)
+            }
+            .padding()
+            .background(Color.white)
+            .cornerRadius(15)
+            .shadow(color: Color.black.opacity(0.05), radius: 5, x: 0, y: 2)
+        }
+    }
+}
+
+
+Part 5:
+
+// WallCanvasView.swift
+import SwiftUI
+
+struct WallCanvasView: View {
+    @EnvironmentObject var backend: BackendService
+    @Environment(\.dismiss) var dismiss
+    
+    let wall: Wall
+    
+    @State private var scale: CGFloat = 1.0
+    @State private var offset: CGSize = .zero
+    @State private var lastOffset: CGSize = .zero
+    
+    @State private var showAddPost = false
+    @State private var showChat = false
+    @State private var selectedPost: Post?
+    
+    @GestureState private var magnifyBy = 1.0
+    
+    var posts: [Post] {
+        backend.getPosts(wallId: wall.id)
+    }
+    
+    var remainingPosts: Int {
+        guard let userId = backend.currentUser?.id else { return 0 }
+        return backend.getRemainingPosts(userId: userId, wallId: wall.id)
+    }
+    
+    var body: some View {
+        ZStack {
+            // Canvas Background
+            Color(hex: "FFF9F0")
+                .ignoresSafeArea()
+            
+            // Canvas Content
+            GeometryReader { geometry in
+                ZStack {
+                    // Grid Pattern
+                    CanvasGridPattern()
+                        .opacity(0.1)
+                    
+                    // Posts
+                    ForEach(posts) { post in
+                        PostView(post: post, onTap: {
+                            selectedPost = post
+                        })
+                        .offset(x: post.x * scale, y: post.y * scale)
+                        .rotationEffect(.degrees(post.rotation))
+                        .scaleEffect(scale)
+                    }
+                }
+                .frame(width: geometry.size.width * 3, height: geometry.size.height * 3)
+                .offset(x: offset.width, y: offset.height)
+                .scaleEffect(magnifyBy)
+                .gesture(
+                    MagnificationGesture()
+                        .updating($magnifyBy) { value, state, _ in
+                            state = value
+                        }
+                        .onEnded { value in
+                            scale *= value
+                            scale = min(max(scale, 0.5), 3.0)
+                        }
+                )
+                .gesture(
+                    DragGesture()
+                        .onChanged { value in
+                            offset = CGSize(
+                                width: lastOffset.width + value.translation.width,
+                                height: lastOffset.height + value.translation.height
+                            )
+                        }
+                        .onEnded { _ in
+                            lastOffset = offset
+                        }
+                )
+            }
+            
+            // Top Bar
+            VStack {
+                HStack {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.title3.bold())
+                            .foregroundColor(.primary)
+                            .padding(12)
+                            .background(Color.white.opacity(0.95))
+                            .clipShape(Circle())
+                            .shadow(color: Color.black.opacity(0.1), radius: 5)
+                    }
+                    
+                    VStack(spacing: 4) {
+                        Text(wall.name)
+                            .font(.headline)
+                        Text("\(remainingPosts)/3 posts left today")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(Color.white.opacity(0.95))
+                    .cornerRadius(20)
+                    .shadow(color: Color.black.opacity(0.1), radius: 5)
+                    
+                    Spacer()
+                    
+                    Button {
+                        showChat = true
+                    } label: {
+                        Image(systemName: "message.fill")
+                            .font(.title3)
+                            .foregroundColor(.primary)
+                            .padding(12)
+                            .background(Color.white.opacity(0.95))
+                            .clipShape(Circle())
+                            .shadow(color: Color.black.opacity(0.1), radius: 5)
+                    }
+                }
+                .padding()
+                
+                Spacer()
+            }
+            
+            // Add Post Button
+            VStack {
+                Spacer()
+                
+                HStack {
+                    Spacer()
+                    
+                    Button {
+                        if remainingPosts > 0 {
+                            showAddPost = true
+                        }
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.title2.bold())
+                            .foregroundColor(.white)
+                            .frame(width: 60, height: 60)
+                            .background(
+                                LinearGradient(
+                                    colors: remainingPosts > 0 ?
+                                        [Color(hex: "FF9A9E"), Color(hex: "FAD0C4")] :
+                                        [Color.gray, Color.gray.opacity(0.7)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .clipShape(Circle())
+                            .shadow(color: Color.black.opacity(0.2), radius: 10, x: 0, y: 5)
+                    }
+                    .disabled(remainingPosts == 0)
+                }
+                .padding()
+            }
+        }
+        .navigationBarHidden(true)
+        .sheet(isPresented: $showAddPost) {
+            AddPostView(wall: wall)
+        }
+        .sheet(item: $selectedPost) { post in
+            PostDetailView(post: post)
+        }
+        .sheet(isPresented: $showChat) {
+            WallChatView(wall: wall)
+        }
+    }
+}
+
+// MARK: - Canvas Grid Pattern
+struct CanvasGridPattern: View {
+    var body: some View {
+        GeometryReader { geometry in
+            Path { path in
+                let spacing: CGFloat = 50
+                
+                // Vertical lines
+                for x in stride(from: 0, through: geometry.size.width, by: spacing) {
+                    path.move(to: CGPoint(x: x, y: 0))
+                    path.addLine(to: CGPoint(x: x, y: geometry.size.height))
+                }
+                
+                // Horizontal lines
+                for y in stride(from: 0, through: geometry.size.height, by: spacing) {
+                    path.move(to: CGPoint(x: 0, y: y))
+                    path.addLine(to: CGPoint(x: geometry.size.width, y: y))
+                }
+            }
+            .stroke(Color.gray.opacity(0.3), lineWidth: 0.5)
+        }
+    }
+}
+
+// MARK: - Post View
+struct PostView: View {
+    @EnvironmentObject var backend: BackendService
+    let post: Post
+    let onTap: () -> Void
+    
+    @State private var dragOffset: CGSize = .zero
+    @State private var currentRotation: Double = 0
+    
+    var body: some View {
+        Button(action: onTap) {
+            ZStack {
+                switch post.type {
+                case .photo:
+                    PhotoPostView(post: post)
+                case .voiceNote:
+                    VoiceNotePostView(post: post)
+                case .textNote:
+                    TextNotePostView(post: post)
+                case .doodle:
+                    DoodlePostView(post: post)
+                case .gif:
+                    GifPostView(post: post)
+                }
+            }
+            .frame(width: 200, height: 200)
+            .shadow(color: Color.black.opacity(0.15), radius: 8, x: 0, y: 4)
+        }
+        .offset(dragOffset)
+        .rotationEffect(.degrees(currentRotation))
+        .gesture(
+            DragGesture()
+                .onChanged { value in
+                    dragOffset = value.translation
+                }
+                .onEnded { value in
+                    let newX = post.x + value.translation.width
+                    let newY = post.y + value.translation.height
+                    
+                    Task {
+                        try? await backend.updatePostPosition(
+                            postId: post.id,
+                            x: newX,
+                            y: newY,
+                            rotation: post.rotation + currentRotation
+                        )
+                    }
+                    
+                    dragOffset = .zero
+                    currentRotation = 0
+                }
+        )
+        .gesture(
+            RotationGesture()
+                .onChanged { value in
+                    currentRotation = value.degrees
+                }
+        )
+    }
+}
+
+// MARK: - Photo Post View
+struct PhotoPostView: View {
+    let post: Post
+    
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 15)
+                .fill(Color.white)
+            
+            VStack(spacing: 0) {
+                // Photo placeholder
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color(hex: "FFB6C1"), Color(hex: "FFC0CB")],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .frame(height: 150)
+                    .overlay(
+                        Image(systemName: "photo")
+                            .font(.system(size: 40))
+                            .foregroundColor(.white.opacity(0.7))
+                    )
+                    .padding(8)
+                
+                if let caption = post.caption, !caption.isEmpty {
+                    Text(caption)
+                        .font(.caption)
+                        .foregroundColor(.primary)
+                        .lineLimit(2)
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 8)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Voice Note Post View
+struct VoiceNotePostView: View {
+    let post: Post
+    
+    var body: some View {
+        RoundedRectangle(cornerRadius: 15)
+            .fill(
+                LinearGradient(
+                    colors: [Color(hex: "A8E6CF"), Color(hex: "7FD8BE")],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+            .overlay(
+                VStack(spacing: 12) {
+                    Image(systemName: "waveform")
+                        .font(.system(size: 50))
+                        .foregroundColor(.white)
+                    
+                    Text("\(Int(post.voiceNoteDuration ?? 10))s")
+                        .font(.headline)
+                        .foregroundColor(.white)
+                    
+                    Image(systemName: "play.circle.fill")
+                        .font(.title)
+                        .foregroundColor(.white.opacity(0.9))
+                }
+            )
+    }
+}
+
+// MARK: - Text Note Post View
+struct TextNotePostView: View {
+    let post: Post
+    
+    var body: some View {
+        RoundedRectangle(cornerRadius: 15)
+            .fill(Color(hex: post.textColor ?? "FFD3B6"))
+            .overlay(
+                VStack {
+                    Text(post.textContent ?? "")
+                        .font(.custom(post.textFont?.fontName ?? "Avenir", size: 18))
+                        .foregroundColor(.primary)
+                        .multilineTextAlignment(.center)
+                        .padding()
+                }
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 15)
+                    .stroke(Color.black.opacity(0.1), lineWidth: 1)
+            )
+    }
+}
+
+// MARK: - Doodle Post View
+struct DoodlePostView: View {
+    let post: Post
+    
+    var body: some View {
+        RoundedRectangle(cornerRadius: 15)
+            .fill(Color.white)
+            .overlay(
+                Image(systemName: "scribble")
+                    .font(.system(size: 60))
+                    .foregroundColor(Color(hex: "FFAAA5").opacity(0.7))
+            )
+    }
+}
+
+// MARK: - GIF Post View
+struct GifPostView: View {
+    let post: Post
+    
+    var body: some View {
+        RoundedRectangle(cornerRadius: 15)
+            .fill(
+                LinearGradient(
+                    colors: [Color(hex: "D4A5FF"), Color(hex: "C88FFF")],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+            .overlay(
+                VStack(spacing: 12) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 50))
+                        .foregroundColor(.white)
+                    
+                    Text("GIF")
+                        .font(.headline.bold())
+                        .foregroundColor(.white)
+                }
+            )
+    }
+}
+
+
+
+Part 6:
+
+// AddPostView.swift
+import SwiftUI
+import PhotosUI
+
+struct AddPostView: View {
+    @Environment(\.dismiss) var dismiss
+    @EnvironmentObject var backend: BackendService
+    
+    let wall: Wall
+    
+    @State private var selectedType: PostType?
+    
+    var body: some View {
+        NavigationView {
+            ZStack {
+                Color(hex: "FFF5F7").ignoresSafeArea()
+                
+                VStack(spacing: 20) {
+                    Text("What would you like to add?")
+                        .font(.title2.bold())
+                        .padding(.top, 30)
+                    
+                    VStack(spacing: 16) {
+                        PostTypeButton(
+                            icon: "photo.fill",
+                            title: "Photo",
+                            color: Color(hex: "FF9A9E"),
+                            action: { selectedType = .photo }
+                        )
+                        
+                        PostTypeButton(
+                            icon: "waveform",
+                            title: "Voice Note",
+                            color: Color(hex: "A8E6CF"),
+                            action: { selectedType = .voiceNote }
+                        )
+                        
+                        PostTypeButton(
+                            icon: "text.quote",
+                            title: "Text Note",
+                            color: Color(hex: "FFD3B6"),
+                            action: { selectedType = .textNote }
+                        )
+                        
+                        PostTypeButton(
+                            icon: "scribble",
+                            title: "Doodle",
+                            color: Color(hex: "FFAAA5"),
+                            action: { selectedType = .doodle }
+                        )
+                        
+                        PostTypeButton(
+                            icon: "sparkles",
+                            title: "GIF",
+                            color: Color(hex: "D4A5FF"),
+                            action: { selectedType = .gif }
+                        )
+                    }
+                    .padding(.horizontal, 30)
+                    
+                    Spacer()
+                }
+            }
+            .navigationTitle("Add to Wall")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+            }
+            .sheet(item: $selectedType) { type in
+                switch type {
+                case .photo:
+                    PhotoPostCreator(wall: wall)
+                case .voiceNote:
+                    VoiceNotePostCreator(wall: wall)
+                case .textNote:
+                    TextNotePostCreator(wall: wall)
+                case .doodle:
+                    DoodlePostCreator(wall: wall)
+                case .gif:
+                    GifPostCreator(wall: wall)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Post Type Button
+struct PostTypeButton: View {
+    let icon: String
+    let title: String
+    let color: Color
+    let action: () -> Void
+    
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 20) {
+                Image(systemName: icon)
+                    .font(.system(size: 30))
+                    .foregroundColor(.white)
+                    .frame(width: 60, height: 60)
+                    .background(color)
+                    .clipShape(Circle())
+                
+                Text(title)
+                    .font(.headline)
+                    .foregroundColor(.primary)
+                
+                Spacer()
+                
+                Image(systemName: "chevron.right")
+                    .foregroundColor(.secondary)
+            }
+            .padding()
+            .background(Color.white)
+            .cornerRadius(15)
+            .shadow(color: Color.black.opacity(0.05), radius: 5, x: 0, y: 2)
+        }
+    }
+}
+
+// MARK: - Photo Post Creator
+struct PhotoPostCreator: View {
+    @Environment(\.dismiss) var dismiss
+    @EnvironmentObject var backend: BackendService
+    
+    let wall: Wall
+    
+    @State private var selectedImage: PhotosPickerItem?
+    @State private var imageData: Data?
+    @State private var selectedFrame: PhotoFrame = .none
+    @State private var caption = ""
+    @State private var isCreating = false
+    
+    var body: some View {
+        NavigationView {
+            ZStack {
+                Color(hex: "FFF5F7").ignoresSafeArea()
+                
+                ScrollView {
+                    VStack(spacing: 24) {
+                        // Photo Picker
+                        PhotosPicker(selection: $selectedImage, matching: .images) {
+                            if let imageData = imageData, let uiImage = UIImage(data: imageData) {
+                                Image(uiImage: uiImage)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 300, height: 300)
+                                    .clipShape(RoundedRectangle(cornerRadius: 15))
+                            } else {
+                                RoundedRectangle(cornerRadius: 15)
+                                    .fill(Color.gray.opacity(0.2))
+                                    .frame(width: 300, height: 300)
+                                    .overlay(
+                                        VStack(spacing: 12) {
+                                            Image(systemName: "photo.badge.plus")
+                                                .font(.system(size: 50))
+                                                .foregroundColor(.secondary)
+                                            Text("Select Photo")
+                                                .foregroundColor(.secondary)
+                                        }
+                                    )
+                            }
+                        }
+                        .onChange(of: selectedImage) { newValue in
+                            Task {
+                                if let data = try? await newValue?.loadTransferable(type: Data.self) {
+                                    imageData = data
+                                }
+                            }
+                        }
+                        
+                        // Frame Selection
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Frame Style")
+                                .font(.headline)
+                            
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 12) {
+                                    ForEach(PhotoFrame.allCases, id: \.self) { frame in
+                                        FrameOption(
+                                            frame: frame,
+                                            isSelected: selectedFrame == frame
+                                        ) {
+                                            selectedFrame = frame
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.horizontal)
+                        
+                        // Caption
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Caption (optional)")
+                                .font(.headline)
+                            TextField("Add a caption...", text: $caption, axis: .vertical)
+                                .textFieldStyle(RoundedBorderTextFieldStyle())
+                                .lineLimit(3...6)
+                        }
+                        .padding(.horizontal)
+                        
+                        // Create Button
+                        Button {
+                            createPost()
+                        } label: {
+                            HStack {
+                                if isCreating {
+                                    ProgressView()
+                                        .tint(.white)
+                                } else {
+                                    Text("Add to Wall")
+                                        .fontWeight(.semibold)
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding()
+                            .background(
+                                LinearGradient(
+                                    colors: [Color(hex: "FF9A9E"), Color(hex: "FAD0C4")],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .foregroundColor(.white)
+                            .cornerRadius(15)
+                        }
+                        .disabled(imageData == nil || isCreating)
+                        .opacity(imageData == nil ? 0.5 : 1)
+                        .padding(.horizontal)
+                        .padding(.bottom)
+                    }
+                    .padding(.top)
+                }
+            }
+            .navigationTitle("Photo Post")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+    
+    private func createPost() {
+        guard let userId = backend.currentUser?.id else { return }
+        isCreating = true
+        
+        Task {
+            var post = Post(
+                wallId: wall.id,
+                creatorId: userId,
+                type: .photo,
+                x: CGFloat.random(in: -200...200),
+                y: CGFloat.random(in: -200...200),
+                rotation: Double.random(in: -5...5)
+            )
+            
+            post.photoFrame = selectedFrame
+            post.caption = caption.isEmpty ? nil : caption
+            
+            // Mock upload - in real app, upload image first
+            post.photoURL = "https://picsum.photos/400/400"
+            
+            try? await backend.createPost(post)
+            dismiss()
+        }
+    }
+}
+
+// MARK: - Frame Option
+struct FrameOption: View {
+    let frame: PhotoFrame
+    let isSelected: Bool
+    let action: () -> Void
+    
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(frameColor)
+                    .frame(width: 60, height: 60)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(isSelected ? Color(hex: "FF9A9E") : Color.clear, lineWidth: 3)
+                    )
+                
+                Text(frame.displayName)
+                    .font(.caption2)
+                    .foregroundColor(isSelected ? Color(hex: "FF9A9E") : .secondary)
+            }
+        }
+    }
+    
+    var frameColor: Color {
+        switch frame {
+        case .none: return Color.gray.opacity(0.2)
+        case .polaroid: return Color.white
+        case .doodle: return Color(hex: "FFE5E5")
+        case .neon: return Color(hex: "E0F7FF")
+        case .tape: return Color(hex: "FFF9E5")
+        case .pastel: return Color(hex: "F5E5FF")
+        case .vintage: return Color(hex: "F5DEB3")
+        }
+    }
+}
+
+// MARK: - Text Note Post Creator
+struct TextNotePostCreator: View {
+    @Environment(\.dismiss) var dismiss
+    @EnvironmentObject var backend: BackendService
+    
+    let wall: Wall
+    
+    @State private var text = ""
+    @State private var selectedColor = "FFD3B6"
+    @State private var selectedFont: TextFont = .handwritten
+    @State private var isCreating = false
+    
+    let colors = ["FFD3B6", "FFE5E5", "E5F0FF", "E5FFE5", "FFE5F5", "FFF9E5"]
+    
+    var body: some View {
+        NavigationView {
+            ZStack {
+                Color(hex: "FFF5F7").ignoresSafeArea()
+                
+                VStack(spacing: 24) {
+                    // Preview
+                    RoundedRectangle(cornerRadius: 15)
+                        .fill(Color(hex: selectedColor))
+                        .frame(height: 250)
+                        .overlay(
+                            TextEditor(text: $text)
+                                .font(.custom(selectedFont.fontName, size: 20))
+                                .scrollContentBackground(.hidden)
+                                .background(Color.clear)
+                                .padding()
+                        )
+                        .padding()
+                    
+                    // Color Selection
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Color")
+                            .font(.headline)
+                            .padding(.horizontal)
+                        
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 12) {
+                                ForEach(colors, id: \.self) { color in
+                                    Circle()
+                                        .fill(Color(hex: color))
+                                        .frame(width: 50, height: 50)
+                                        .overlay(
+                                            Circle()
+                                                .stroke(selectedColor == color ? Color.primary : Color.clear, lineWidth: 3)
+                                        )
+                                        .onTapGesture {
+                                            selectedColor = color
+                                        }
+                                }
+                            }
+                            .padding(.horizontal)
+                        }
+                    }
+                    
+                    // Font Selection
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Font")
+                            .font(.headline)
+                            .padding(.horizontal)
+                        
+                        HStack(spacing: 12) {
+                            ForEach(TextFont.allCases, id: \.self) { font in
+                                Button {
+                                    selectedFont = font
+                                } label: {
+                                    Text("Aa")
+                                        .font(.custom(font.fontName, size: 20))
+                                        .foregroundColor(.primary)
+                                        .padding()
+                                        .background(selectedFont == font ? Color(hex: "FF9A9E").opacity(0.2) : Color.white)
+                                        .cornerRadius(10)
+                                }
+                            }
+                        }
+                        .padding(.horizontal)
+                    }
+                    
+                    Spacer()
+                    
+                    // Create Button
+                    Button {
+                        createPost()
+                    } label: {
+                        HStack {
+                            if isCreating {
+                                ProgressView()
+                                    .tint(.white)
+                            } else {
+                                Text("Add to Wall")
+                                    .fontWeight(.semibold)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                        .background(
+                            LinearGradient(
+                                colors: [Color(hex: "FF9A9E"), Color(hex: "FAD0C4")],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .foregroundColor(.white)
+                        .cornerRadius(15)
+                    }
+                    .disabled(text.isEmpty || isCreating)
+                    .opacity(text.isEmpty ? 0.5 : 1)
+                    .padding()
+                }
+            }
+            .navigationTitle("Text Note")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+    
+    private func createPost() {
+        guard let userId = backend.currentUser?.id else { return }
+        isCreating = true
+        
+        Task {
+            var post = Post(
+                wallId: wall.id,
+                creatorId: userId,
+                type: .textNote,
+                x: CGFloat.random(in: -200...200),
+                y: CGFloat.random(in: -200...200),
+                rotation: Double.random(in: -5...5)
+            )
+            
+            post.textContent = text
+            post.textColor = selectedColor
+            post.textFont = selectedFont
+            
+            try? await backend.createPost(post)
+            dismiss()
+        }
+    }
+}
+
+// MARK: - Placeholder Creators
+struct VoiceNotePostCreator: View {
+    let wall: Wall
+    @Environment(\.dismiss) var dismiss
+    
+    var body: some View {
+        NavigationView {
+            Text("Voice Note Creator - Implementation needed")
+                .navigationTitle("Voice Note")
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        Button("Cancel") { dismiss() }
+                    }
+                }
+        }
+    }
+}
+
+struct DoodlePostCreator: View {
+    let wall: Wall
+    @Environment(\.dismiss) var dismiss
+    
+    var body: some View {
+        NavigationView {
+            Text("Doodle Creator - Implementation needed")
+                .navigationTitle("Doodle")
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        Button("Cancel") { dismiss() }
+                    }
+                }
+        }
+    }
+}
+
+struct GifPostCreator: View {
+    let wall: Wall
+    @Environment(\.dismiss) var dismiss
+    
+    var body: some View {
+        NavigationView {
+            Text("GIF Picker - Implementation needed")
+                .navigationTitle("GIF")
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        Button("Cancel") { dismiss() }
+                    }
+                }
+        }
+    }
+}
+
+extension PostType: Identifiable {
+    var id: String { rawValue }
+}
+
+
+
+Part 7:
+
+// PostDetailView.swift
+import SwiftUI
+
+struct PostDetailView: View {
+    @Environment(\.dismiss) var dismiss
+    @EnvironmentObject var backend: BackendService
+    
+    let post: Post
+    
+    @State private var showDeleteConfirmation = false
+    
+    var creator: User? {
+        backend.users.first { $0.id == post.creatorId }
+    }
+    
+    var reactions: [Reaction] {
+        backend.getReactions(postId: post.id)
+    }
+    
+    var canDelete: Bool {
+        backend.currentUser?.id == post.creatorId
+    }
+    
+    var body: some View {
+        NavigationView {
+            ZStack {
+                Color(hex: "FFF5F7").ignoresSafeArea()
+                
+                ScrollView {
+                    VStack(spacing: 20) {
+                        // Post Preview
+                        ZStack {
+                            switch post.type {
+                            case .photo:
+                                PhotoPostView(post: post)
+                            case .voiceNote:
+                                VoiceNotePostView(post: post)
+                            case .textNote:
+                                TextNotePostView(post: post)
+                            case .doodle:
+                                DoodlePostView(post: post)
+                            case .gif:
+                                GifPostView(post: post)
+                            }
+                        }
+                        .frame(width: 250, height: 250)
+                        .shadow(color: Color.black.opacity(0.15), radius: 8, x: 0, y: 4)
+                        
+                        // Creator Info
+                        if let creator = creator {
+                            HStack(spacing: 12) {
+                                Circle()
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [Color(hex: "FFB6C1"), Color(hex: "FFC0CB")],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
+                                    )
+                                    .frame(width: 40, height: 40)
+                                    .overlay(
+                                        Text(String(creator.name.prefix(1)))
+                                            .font(.headline)
+                                            .foregroundColor(.white)
+                                    )
+                                
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(creator.name)
+                                        .font(.headline)
+                                    Text(post.createdAt, style: .relative)
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                                
+                                Spacer()
+                            }
+                            .padding()
+                            .background(Color.white)
+                            .cornerRadius(15)
+                            .padding(.horizontal)
+                        }
+                        
+                        // Reactions
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Reactions")
+                                .font(.headline)
+                                .padding(.horizontal)
+                            
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 12) {
+                                    ForEach(["❤️", "😂", "🔥", "👏", "🎉", "✨"], id: \.self) { emoji in
+                                        ReactionButton(emoji: emoji, post: post)
+                                    }
+                                }
+                                .padding(.horizontal)
+                            }
+                            
+                            if !reactions.isEmpty {
+                                VStack(spacing: 8) {
+                                    ForEach(reactions) { reaction in
+                                        if let user = backend.users.first(where: { $0.id == reaction.userId }) {
+                                            HStack {
+                                                Text(reaction.emoji)
+                                                    .font(.title3)
+                                                Text(user.name)
+                                                    .font(.subheadline)
+                                                Spacer()
+                                            }
+                                            .padding(.horizontal)
+                                        }
+                                    }
+                                }
+                                .padding(.vertical, 8)
+                            }
+                        }
+                        
+                        // Delete Button
+                        if canDelete {
+                            Button {
+                                showDeleteConfirmation = true
+                            } label: {
+                                Text("Delete Post")
+                                    .foregroundColor(.red)
+                                    .frame(maxWidth: .infinity)
+                                    .padding()
+                                    .background(Color.red.opacity(0.1))
+                                    .cornerRadius(15)
+                            }
+                            .padding(.horizontal)
+                        }
+                    }
+                    .padding(.vertical)
+                }
+            }
+            .navigationTitle("Post Details")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                }
+            }
+            .confirmationDialog("Delete this post?", isPresented: $showDeleteConfirmation) {
+                Button("Delete", role: .destructive) {
+                    Task {
+                        try? await backend.deletePost(postId: post.id)
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Reaction Button
+struct ReactionButton: View {
+    @EnvironmentObject var backend: BackendService
+    let emoji: String
+    let post: Post
+    
+    @State private var isAdding = false
+    
+    var hasReacted: Bool {
+        guard let userId = backend.currentUser?.id else { return false }
+        return backend.getReactions(postId: post.id)
+            .contains { $0.userId == userId && $0.emoji == emoji }
+    }
+    
+    var body: some View {
+        Button {
+            addReaction()
+        } label: {
+            Text(emoji)
+                .font(.system(size: 30))
+                .padding(12)
+                .background(hasReacted ? Color(hex: "FF9A9E").opacity(0.2) : Color.white)
+                .clipShape(Circle())
+                .overlay(
+                    Circle()
+                        .stroke(hasReacted ? Color(hex: "FF9A9E") : Color.clear, lineWidth: 2)
+                )
+        }
+        .disabled(isAdding)
+    }
+    
+    private func addReaction() {
+        isAdding = true
+        Task {
+            try? await backend.addReaction(postId: post.id, emoji: emoji)
+            isAdding = false
+        }
+    }
+}
+
+// MARK: - Friends View
+struct FriendsView: View {
+    @EnvironmentObject var backend: BackendService
+    @State private var searchText = ""
+    @State private var showAddFriend = false
+    
+    var friends: [User] {
+        guard let userId = backend.currentUser?.id else { return [] }
+        return backend.getFriends(userId: userId)
+    }
+    
+    var filteredFriends: [User] {
+        if searchText.isEmpty {
+            return friends
+        }
+        return friends.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
+    }
+    
+    var body: some View {
+        NavigationView {
+            ZStack {
+                Color(hex: "FFF5F7").ignoresSafeArea()
+                
+                VStack(spacing: 0) {
+                    // Search Bar
+                    HStack {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundColor(.secondary)
+                        TextField("Search friends", text: $searchText)
+                    }
+                    .padding()
+                    .background(Color.white)
+                    .cornerRadius(15)
+                    .padding()
+                    
+                    if filteredFriends.isEmpty {
+                        VStack(spacing: 20) {
+                            Image(systemName: "person.2.slash")
+                                .font(.system(size: 60))
+                                .foregroundColor(.secondary.opacity(0.5))
+                            
+                            Text(searchText.isEmpty ? "No friends yet" : "No results")
+                                .font(.headline)
+                                .foregroundColor(.secondary)
+                            
+                            if searchText.isEmpty {
+                                Button {
+                                    showAddFriend = true
+                                } label: {
+                                    Text("Add Friends")
+                                        .fontWeight(.semibold)
+                                        .foregroundColor(.white)
+                                        .padding(.horizontal, 30)
+                                        .padding(.vertical, 12)
+                                        .background(
+                                            LinearGradient(
+                                                colors: [Color(hex: "FF9A9E"), Color(hex: "FAD0C4")],
+                                                startPoint: .leading,
+                                                endPoint: .trailing
+                                            )
+                                        )
+                                        .cornerRadius(25)
+                                }
+                            }
+                        }
+                        .frame(maxHeight: .infinity)
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 12) {
+                                ForEach(filteredFriends) { friend in
+                                    FriendRow(friend: friend)
+                                }
+                            }
+                            .padding()
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Friends")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        showAddFriend = true
+                    } label: {
+                        Image(systemName: "person.badge.plus")
+                            .foregroundColor(Color(hex: "FF9A9E"))
+                    }
+                }
+            }
+            .sheet(isPresented: $showAddFriend) {
+                AddFriendView()
+            }
+        }
+    }
+}
+
+// MARK: - Friend Row
+struct FriendRow: View {
+    let friend: User
+    
+    var body: some View {
+        HStack(spacing: 15) {
+            Circle()
+                .fill(
+                    LinearGradient(
+                        colors: [Color(hex: "FFB6C1"), Color(hex: "FFC0CB")],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .frame(width: 50, height: 50)
+                .overlay(
+                    Text(String(friend.name.prefix(1)))
+                        .font(.title3.bold())
+                        .foregroundColor(.white)
+                )
+            
+            VStack(alignment: .leading, spacing: 4) {
+                Text(friend.name)
+                    .font(.headline)
+                Text(friend.email)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            
+            Spacer()
+        }
+        .padding()
+        .background(Color.white)
+        .cornerRadius(15)
+        .shadow(color: Color.black.opacity(0.05), radius: 5, x: 0, y: 2)
+    }
+}
+
+// MARK: - Add Friend View
+struct AddFriendView: View {
+    @Environment(\.dismiss) var dismiss
+    @State private var email = ""
+    
+    var body: some View {
+        NavigationView {
+            ZStack {
+                Color(hex: "FFF5F7").ignoresSafeArea()
+                
+                VStack(spacing: 20) {
+                    Text("Add friends by email")
+                        .font(.headline)
+                        .padding(.top, 30)
+                    
+                    TextField("Email address", text: $email)
+                        .textFieldStyle(RoundedBorderTextFieldStyle())
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.emailAddress)
+                        .padding(.horizontal)
+                    
+                    Button {
+                        // Add friend logic
+                        dismiss()
+                    } label: {
+                        Text("Send Friend Request")
+                            .fontWeight(.semibold)
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding()
+                            .background(
+                                LinearGradient(
+                                    colors: [Color(hex: "FF9A9E"), Color(hex: "FAD0C4")],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .cornerRadius(15)
+                    }
+                    .disabled(email.isEmpty)
+                    .opacity(email.isEmpty ? 0.5 : 1)
+                    .padding(.horizontal)
+                    
+                    Spacer()
+                }
+            }
+            .navigationTitle("Add Friend")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Profile View
+struct ProfileView: View {
+    @EnvironmentObject var backend: BackendService
+    @State private var showEditProfile = false
+    
+    var user: User? {
+        backend.currentUser
+    }
+    
+    var body: some View {
+        NavigationView {
+            ZStack {
+                Color(hex: "FFF5F7").ignoresSafeArea()
+                
+                ScrollView {
+                    VStack(spacing: 24) {
+                        // Avatar
+                        Circle()
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color(hex: "FFB6C1"), Color(hex: "FFC0CB")],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .frame(width: 100, height: 100)
+                            .overlay(
+                                Text(String(user?.name.prefix(1) ?? "?"))
+                                    .font(.system(size: 40, weight: .bold))
+                                    .foregroundColor(.white)
+                            )
+                            .padding(.top, 30)
+                        
+                        VStack(spacing: 8) {
+                            Text(user?.name ?? "")
+                                .font(.title2.bold())
+                            Text(user?.email ?? "")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                        }
+                        
+                        if let bio = user?.bio, !bio.isEmpty {
+                            Text(bio)
+                                .font(.body)
+                                .foregroundColor(.secondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal)
+                        }
+                        
+                        // Settings Buttons
+                        VStack(spacing: 16) {
+                            ProfileButton(icon: "person.circle", title: "Edit Profile") {
+                                showEditProfile = true
+                            }
+                            
+                            ProfileButton(icon: "bell", title: "Notifications") {
+                                // Open notifications settings
+                            }
+                            
+                            ProfileButton(icon: "lock", title: "Privacy") {
+                                // Open privacy settings
+                            }
+                            
+                            ProfileButton(icon: "arrow.right.square", title: "Sign Out", color: .red) {
+                                backend.signOut()
+                            }
+                        }
+                        .padding(.horizontal)
+                        .padding(.top, 20)
+                    }
+                    .padding(.bottom, 30)
+                }
+            }
+            .navigationTitle("Profile")
+            .sheet(isPresented: $showEditProfile) {
+                EditProfileView()
+            }
+        }
+    }
+}
+
+// MARK: - Profile Button
+struct ProfileButton: View {
+    let icon: String
+    let title: String
+    var color: Color = .primary
+    let action: () -> Void
+    
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 15) {
+                Image(systemName: icon)
+                    .font(.title3)
+                    .foregroundColor(color)
+                    .frame(width: 30)
+                
+                Text(title)
+                    .font(.body)
+                    .foregroundColor(color)
+                
+                Spacer()
+                
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            .padding()
+            .background(Color.white)
+            .cornerRadius(15)
+            .shadow(color: Color.black.opacity(0.05), radius: 5, x: 0, y: 2)
+        }
+    }
+}
+
+// MARK: - Edit Profile View
+struct EditProfileView: View {
+    @Environment(\.dismiss) var dismiss
+    @EnvironmentObject var backend: BackendService
+    
+    @State private var name = ""
+    @State private var bio = ""
+    
+    var body: some View {
+        NavigationView {
+            ZStack {
+                Color(hex: "FFF5F7").ignoresSafeArea()
+                
+                VStack(spacing: 20) {
+                    TextField("Name", text: $name)
+                        .textFieldStyle(RoundedBorderTextFieldStyle())
+                    
+                    TextField("Bio", text: $bio, axis: .vertical)
+                        .textFieldStyle(RoundedBorderTextFieldStyle())
+                        .lineLimit(3...6)
+                    
+                    Spacer()
+                }
+                .padding()
+            }
+            .navigationTitle("Edit Profile")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Cancel") {
+                        dismiss()
+                    }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Save") {
+                        // Save profile changes
+                        dismiss()
+                    }
+                }
+            }
+            .onAppear {
+                name = backend.currentUser?.name ?? ""
+                bio = backend.currentUser?.bio ?? ""
+            }
+        }
+    }
+}
+
+
+
+Part 8:
+
+// NotificationsView.swift
+import SwiftUI
+
+struct NotificationsView: View {
+    @EnvironmentObject var backend: BackendService
+    
+    var notifications: [AppNotification] {
+        guard let userId = backend.currentUser?.id else { return [] }
+        return backend.getNotifications(userId: userId)
+    }
+    
+    var unreadCount: Int {
+        notifications.filter { !$0.isRead }.count
+    }
+    
+    var body: some View {
+        NavigationView {
+            ZStack {
+                Color(hex: "FFF5F7").ignoresSafeArea()
+                
+                if notifications.isEmpty {
+                    VStack(spacing: 20) {
+                        Image(systemName: "bell.slash")
+                            .font(.system(size: 60))
+                            .foregroundColor(.secondary.opacity(0.5))
+                        
+                        Text("No notifications")
+                            .font(.headline)
+                            .foregroundColor(.secondary)
+                        
+                        Text("We'll let you know when there's\nsomething new!")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 12) {
+                            ForEach(notifications) { notification in
+                                NotificationRow(notification: notification)
+                            }
+                        }
+                        .padding()
+                    }
+                }
+            }
+            .navigationTitle("Notifications")
+            .toolbar {
+                if unreadCount > 0 {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button("Mark All Read") {
+                            notifications.forEach { notification in
+                                backend.markNotificationAsRead(notificationId: notification.id)
+                            }
+                        }
+                        .font(.subheadline)
+                        .foregroundColor(Color(hex: "FF9A9E"))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Notification Row
+struct NotificationRow: View {
+    @EnvironmentObject var backend: BackendService
+    let notification: AppNotification
+    
+    var iconName: String {
+        switch notification.type {
+        case .newPost: return "photo.on.rectangle.angled"
+        case .reaction: return "heart.fill"
+        case .friendRequest: return "person.badge.plus"
+        case .dailyReminder: return "clock.badge.exclamationmark"
+        case .wallInvite: return "rectangle.3.group"
+        }
+    }
+    
+    var iconColor: Color {
+        switch notification.type {
+        case .newPost: return Color(hex: "FF9A9E")
+        case .reaction: return Color(hex: "FFB6C1")
+        case .friendRequest: return Color(hex: "A8E6CF")
+        case .dailyReminder: return Color(hex: "FFD3B6")
+        case .wallInvite: return Color(hex: "D4A5FF")
+        }
+    }
+    
+    var body: some View {
+        HStack(spacing: 15) {
+            // Icon
+            Circle()
+                .fill(iconColor.opacity(0.2))
+                .frame(width: 50, height: 50)
+                .overlay(
+                    Image(systemName: iconName)
+                        .foregroundColor(iconColor)
+                        .font(.title3)
+                )
+            
+            // Content
+            VStack(alignment: .leading, spacing: 4) {
+                Text(notification.title)
+                    .font(.headline)
+                    .foregroundColor(.primary)
+                
+                Text(notification.message)
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .lineLimit(2)
+                
+                Text(notification.createdAt, style: .relative)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            
+            Spacer()
+            
+            // Unread indicator
+            if !notification.isRead {
+                Circle()
+                    .fill(Color(hex: "FF9A9E"))
+                    .frame(width: 10, height: 10)
+            }
+        }
+        .padding()
+        .background(notification.isRead ? Color.white : Color(hex: "FF9A9E").opacity(0.05))
+        .cornerRadius(15)
+        .shadow(color: Color.black.opacity(0.05), radius: 5, x: 0, y: 2)
+        .onTapGesture {
+            if !notification.isRead {
+                backend.markNotificationAsRead(notificationId: notification.id)
+            }
+            // Navigate to related content if applicable
+        }
+    }
+}
+
+// MARK: - Wall Chat View
+struct WallChatView: View {
+    @Environment(\.dismiss) var dismiss
+    @EnvironmentObject var backend: BackendService
+    
+    let wall: Wall
+    
+    @State private var messageText = ""
+    @State private var scrollProxy: ScrollViewProxy?
+    
+    var messages: [ChatMessage] {
+        backend.getMessages(wallId: wall.id)
+    }
+    
+    var members: [User] {
+        backend.getWallMembers(wall: wall)
+    }
+    
+    var body: some View {
+        NavigationView {
+            ZStack {
+                Color(hex: "FFF5F7").ignoresSafeArea()
+                
+                VStack(spacing: 0) {
+                    // Members Bar
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: -8) {
+                            ForEach(members) { member in
+                                Circle()
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [Color(hex: "FFB6C1"), Color(hex: "FFC0CB")],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
+                                    )
+                                    .frame(width: 35, height: 35)
+                                    .overlay(
+                                        Text(String(member.name.prefix(1)))
+                                            .font(.caption.bold())
+                                            .foregroundColor(.white)
+                                    )
+                                    .overlay(
+                                        Circle()
+                                            .stroke(Color.white, lineWidth: 2)
+                                    )
+                            }
+                        }
+                        .padding(.horizontal)
+                    }
+                    .padding(.vertical, 12)
+                    .background(Color.white)
+                    
+                    // Messages
+                    if messages.isEmpty {
+                        VStack(spacing: 12) {
+                            Image(systemName: "message")
+                                .font(.system(size: 50))
+                                .foregroundColor(.secondary.opacity(0.5))
+                            
+                            Text("No messages yet")
+                                .font(.headline)
+                                .foregroundColor(.secondary)
+                            
+                            Text("Start the conversation!")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                        }
+                        .frame(maxHeight: .infinity)
+                    } else {
+                        ScrollViewReader { proxy in
+                            ScrollView {
+                                LazyVStack(spacing: 12) {
+                                    ForEach(messages) { message in
+                                        MessageBubble(message: message)
+                                            .id(message.id)
+                                    }
+                                }
+                                .padding()
+                            }
+                            .onAppear {
+                                scrollProxy = proxy
+                                scrollToBottom()
+                            }
+                            .onChange(of: messages.count) { _ in
+                                scrollToBottom()
+                            }
+                        }
+                    }
+                    
+                    // Input Bar
+                    HStack(spacing: 12) {
+                        TextField("Message", text: $messageText)
+                            .textFieldStyle(RoundedBorderTextFieldStyle())
+                        
+                        Button {
+                            sendMessage()
+                        } label: {
+                            Image(systemName: "arrow.up.circle.fill")
+                                .font(.system(size: 32))
+                                .foregroundStyle(
+                                    LinearGradient(
+                                        colors: messageText.isEmpty ?
+                                            [Color.gray, Color.gray.opacity(0.7)] :
+                                            [Color(hex: "FF9A9E"), Color(hex: "FAD0C4")],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                        }
+                        .disabled(messageText.isEmpty)
+                    }
+                    .padding()
+                    .background(Color.white)
+                }
+            }
+            .navigationTitle(wall.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+    
+    private func sendMessage() {
+        guard !messageText.isEmpty else { return }
+        
+        Task {
+            try? await backend.sendMessage(wallId: wall.id, content: messageText)
+            messageText = ""
+        }
+    }
+    
+    private func scrollToBottom() {
+        if let lastMessage = messages.last {
+            withAnimation {
+                scrollProxy?.scrollTo(lastMessage.id, anchor: .bottom)
+            }
+        }
+    }
+}
+
+// MARK: - Message Bubble
+struct MessageBubble: View {
+    @EnvironmentObject var backend: BackendService
+    let message: ChatMessage
+    
+    var sender: User? {
+        backend.users.first { $0.id == message.senderId }
+    }
+    
+    var isCurrentUser: Bool {
+        message.senderId == backend.currentUser?.id
+    }
+    
+    var body: some View {
+        HStack {
+            if isCurrentUser {
+                Spacer()
+            }
+            
+            VStack(alignment: isCurrentUser ? .trailing : .leading, spacing: 4) {
+                if !isCurrentUser, let sender = sender {
+                    Text(sender.name)
+                        .font(.caption.bold())
+                        .foregroundColor(.secondary)
+                }
+                
+                Text(message.content)
+                    .font(.body)
+                    .foregroundColor(isCurrentUser ? .white : .primary)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(
+                        isCurrentUser ?
+                            LinearGradient(
+                                colors: [Color(hex: "FF9A9E"), Color(hex: "FAD0C4")],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            ).opacity(1) :
+                            LinearGradient(
+                                colors: [Color.white, Color.white],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                    )
+                    .cornerRadius(20)
+                    .shadow(color: Color.black.opacity(0.05), radius: 3, x: 0, y: 1)
+                
+                Text(message.createdAt, style: .time)
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+            
+            if !isCurrentUser {
+                Spacer()
+            }
+        }
+    }
+}
+
+// MARK: - Daily Reminder System
+class NotificationManager: ObservableObject {
+    static let shared = NotificationManager()
+    
+    private init() {}
+    
+    func scheduleDailyReminders() {
+        // This would integrate with UNUserNotificationCenter
+        // Schedule notifications for users who haven't posted
+    }
+    
+    func sendPostNotification(wall: Wall, creator: User, to userId: String) {
+        let notification = AppNotification(
+            id: UUID().uuidString,
+            userId: userId,
+            type: .newPost,
+            title: "New post on \(wall.name)",
+            message: "\(creator.name) added something to the wall!",
+            relatedWallId: wall.id,
+            relatedPostId: nil,
+            relatedUserId: creator.id,
+            isRead: false,
+            createdAt: Date()
+        )
+        
+        BackendService.shared.notifications.append(notification)
+    }
+    
+    func sendDailyReminder(to userId: String, wall: Wall, remaining: Int) {
+        let notification = AppNotification(
+            id: UUID().uuidString,
+            userId: userId,
+            type: .dailyReminder,
+            title: "Don't forget to post!",
+            message: "\(remaining) posts waiting for you on \(wall.name) — drop something today!",
+            relatedWallId: wall.id,
+            relatedPostId: nil,
+            relatedUserId: nil,
+            isRead: false,
+            createdAt: Date()
+        )
+        
+        BackendService.shared.notifications.append(notification)
+    }
+}
+
+// MARK: - Post Animation Helper
+struct PostDropAnimation: ViewModifier {
+    @State private var offset: CGFloat = -300
+    @State private var opacity: Double = 0
+    
+    func body(content: Content) -> some View {
+        content
+            .offset(y: offset)
+            .opacity(opacity)
+            .onAppear {
+                withAnimation(.spring(response: 0.6, dampingFraction: 0.7)) {
+                    offset = 0
+                    opacity = 1
+                }
+            }
+    }
+}
+
+extension View {
+    func postDropAnimation() -> some View {
+        modifier(PostDropAnimation())
+    }
+}
+
+// MARK: - Haptic Feedback Helper
+class HapticManager {
+    static let shared = HapticManager()
+    
+    private init() {}
+    
+    func impact(_ style: UIImpactFeedbackGenerator.FeedbackStyle = .medium) {
+        let generator = UIImpactFeedbackGenerator(style: style)
+        generator.impactOccurred()
+    }
+    
+    func notification(_ type: UINotificationFeedbackGenerator.FeedbackType) {
+        let generator = UINotificationFeedbackGenerator()
+        generator.notificationOccurred(type)
+    }
+    
+    func selection() {
+        let generator = UISelectionFeedbackGenerator()
+        generator.selectionChanged()
+    }
+}
+
+// MARK: - Real-time Updates Helper
+// In a real app, this would connect to Firebase Realtime Database or WebSockets
+class RealtimeManager: ObservableObject {
+    static let shared = RealtimeManager()
+    
+    private init() {}
+    
+    func startListening(wallId: String) {
+        // Set up real-time listeners for:
+        // - New posts
+        // - Post position updates
+        // - New messages
+        // - Reactions
+    }
+    
+    func stopListening(wallId: String) {
+        // Clean up listeners
+    }
+    
+    func broadcastPostUpdate(_ post: Post) {
+        // Send update to all connected clients
+    }
+}
+
+
+
+Part 9:
+
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>$(DEVELOPMENT_LANGUAGE)</string>
+    <key>CFBundleDisplayName</key>
+    <string>WonderWall</string>
+    <key>CFBundleExecutable</key>
+    <string>$(EXECUTABLE_NAME)</string>
+    <key>CFBundleIdentifier</key>
+    <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>$(PRODUCT_NAME)</string>
+    <key>CFBundlePackageType</key>
+    <string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSRequiresIPhoneOS</key>
+    <true/>
+    <key>UIApplicationSceneManifest</key>
+    <dict>
+        <key>UIApplicationSupportsMultipleScenes</key>
+        <true/>
+    </dict>
+    <key>UIApplicationSupportsIndirectInputEvents</key>
+    <true/>
+    <key>UILaunchScreen</key>
+    <dict>
+        <key>UIColorName</key>
+        <string>LaunchScreenBackground</string>
+        <key>UIImageName</key>
+        <string>LaunchIcon</string>
+    </dict>
+    <key>UIRequiredDeviceCapabilities</key>
+    <array>
+        <string>armv7</string>
+    </array>
+    <key>UISupportedInterfaceOrientations</key>
+    <array>
+        <string>UIInterfaceOrientationPortrait</string>
+        <string>UIInterfaceOrientationLandscapeLeft</string>
+        <string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
+    <key>UISupportedInterfaceOrientations~ipad</key>
+    <array>
+        <string>UIInterfaceOrientationPortrait</string>
+        <string>UIInterfaceOrientationPortraitUpsideDown</string>
+        <string>UIInterfaceOrientationLandscapeLeft</string>
+        <string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
+    
+    <!-- Camera & Photo Library Permissions -->
+    <key>NSCameraUsageDescription</key>
+    <string>WonderWall needs access to your camera to take photos for your wall posts.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>WonderWall needs access to your photo library to add photos to your wall.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>WonderWall needs permission to save photos to your library.</string>
+    
+    <!-- Microphone Permission -->
+    <key>NSMicrophoneUsageDescription</key>
+    <string>WonderWall needs access to your microphone to record voice notes.</string>
+    
+    <!-- Notifications -->
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>remote-notification</string>
+    </array>
+</dict>
+</plist>
